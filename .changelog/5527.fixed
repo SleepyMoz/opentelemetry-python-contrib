@@ -1,0 +1,1 @@
+`opentelemetry-exporter-richconsole`: escape span names, attributes, events and status text so Rich markup in span data is printed literally

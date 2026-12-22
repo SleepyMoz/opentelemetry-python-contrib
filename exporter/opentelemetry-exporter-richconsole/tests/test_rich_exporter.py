@@ -42,6 +42,18 @@ def test_span_exporter(tracer_provider, span_processor, capsys):
     assert "V4LuE" in captured.out
 
 
+def test_span_data_is_not_parsed_as_markup(tracer_provider, span_processor, capsys):
+    tracer = tracer_provider.get_tracer(__name__)
+    span = tracer.start_span("GET /items[id]")
+    span.set_attribute("attribute", "a[/b]c")
+    span.end()
+    span_processor.force_flush()
+    captured = capsys.readouterr()
+
+    assert "GET /items[id]" in captured.out
+    assert "a[/b]c" in captured.out
+
+
 def walk_tree(root: Tree) -> int:
     # counts the amount of spans in a tree that contains a span
     return sum(walk_tree(child) for child in root.children) + int("span" in root.label)
