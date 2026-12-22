@@ -1,0 +1,1 @@
+`opentelemetry-instrumentation-starlette`: add programmatic `excluded_urls` configuration to `StarletteInstrumentor.instrument_app` and `StarletteInstrumentor.instrument`.

@@ -549,6 +549,50 @@ class TestAutoInstrumentationLogic(unittest.TestCase):
         self.assertIs(original, should_be_original)
 
 
+class TestStarletteInstrumentorExcludedUrls(TestBase):
+    def setUp(self):
+        super().setUp()
+        self._instrumentor = otel_starlette.StarletteInstrumentor()
+
+    def tearDown(self):
+        if self._instrumentor.is_instrumented_by_opentelemetry:
+            self._instrumentor.uninstrument()
+        super().tearDown()
+
+    @staticmethod
+    def _create_app():
+        def health(_):
+            return PlainTextResponse("ok")
+
+        def foobar(_):
+            return PlainTextResponse("hi")
+
+        return applications.Starlette(
+            routes=[
+                Route("/healthzz", health),
+                Route("/foobar", foobar),
+            ],
+        )
+
+    def test_instrument_app_excluded_urls(self):
+        app = self._create_app()
+        self._instrumentor.instrument_app(app, excluded_urls="/healthzz")
+        client = TestClient(app)
+        client.get("/healthzz")
+        self.assertEqual(len(self.memory_exporter.get_finished_spans()), 0)
+        client.get("/foobar")
+        self.assertGreater(len(self.memory_exporter.get_finished_spans()), 0)
+
+    def test_instrument_excluded_urls(self):
+        self._instrumentor.instrument(excluded_urls=["/healthzz"])
+        app = self._create_app()
+        client = TestClient(app)
+        client.get("/healthzz")
+        self.assertEqual(len(self.memory_exporter.get_finished_spans()), 0)
+        client.get("/foobar")
+        self.assertGreater(len(self.memory_exporter.get_finished_spans()), 0)
+
+
 class TestConditonalServerSpanCreation(TestStarletteManualInstrumentation):
     def test_mark_span_internal_in_presence_of_another_span(self):
         tracer = get_tracer(__name__)

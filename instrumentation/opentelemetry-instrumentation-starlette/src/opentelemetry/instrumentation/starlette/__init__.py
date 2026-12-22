@@ -37,6 +37,9 @@ For example,
 
 will exclude requests such as ``https://site/client/123/info`` and ``https://site/xyz/healthcheck``.
 
+The same patterns can be passed programmatically with the ``excluded_urls`` argument to
+``StarletteInstrumentor.instrument_app`` or ``StarletteInstrumentor().instrument``.
+
 Request/Response hooks
 **********************
 
@@ -175,7 +178,7 @@ API
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, Any, cast
 from weakref import WeakSet
 
@@ -196,7 +199,7 @@ from opentelemetry.semconv._incubating.attributes.http_attributes import (
     HTTP_ROUTE,
 )
 from opentelemetry.trace import TracerProvider, get_tracer
-from opentelemetry.util.http import get_excluded_urls
+from opentelemetry.util.http import ExcludeList, get_excluded_urls, parse_excluded_urls
 
 if TYPE_CHECKING:
     from typing import TypedDict, Unpack
@@ -207,9 +210,20 @@ if TYPE_CHECKING:
         server_request_hook: ServerRequestHook
         client_request_hook: ClientRequestHook
         client_response_hook: ClientResponseHook
+        excluded_urls: ExcludeList | str | Iterable[str] | None
 
 
 _excluded_urls = get_excluded_urls("STARLETTE")
+
+
+def _parse_excluded_urls(excluded_urls: ExcludeList | str | Iterable[str] | None) -> ExcludeList:
+    if excluded_urls is None:
+        return _excluded_urls
+    if isinstance(excluded_urls, str):
+        return parse_excluded_urls(excluded_urls)
+    if isinstance(excluded_urls, ExcludeList):
+        return excluded_urls
+    return ExcludeList(excluded_urls)
 
 
 class StarletteInstrumentor(BaseInstrumentor):
@@ -228,6 +242,7 @@ class StarletteInstrumentor(BaseInstrumentor):
         client_response_hook: ClientResponseHook = None,
         meter_provider: MeterProvider | None = None,
         tracer_provider: TracerProvider | None = None,
+        excluded_urls: ExcludeList | str | Iterable[str] | None = None,
     ):
         """Instrument an uninstrumented Starlette application.
 
@@ -243,6 +258,8 @@ class StarletteInstrumentor(BaseInstrumentor):
                 the current globally configured one is used.
             tracer_provider: The optional tracer provider to use. If omitted
                 the current globally configured one is used.
+            excluded_urls: Optional comma delimited string or iterable of regexes to match URLs
+                that should not be traced. If omitted, the environment configuration is used.
         """
         tracer = get_tracer(
             __name__,
@@ -259,7 +276,7 @@ class StarletteInstrumentor(BaseInstrumentor):
         if not getattr(app, "_is_instrumented_by_opentelemetry", False):
             app.add_middleware(
                 OpenTelemetryMiddleware,
-                excluded_urls=_excluded_urls,
+                excluded_urls=_parse_excluded_urls(excluded_urls),
                 default_span_details=_get_default_span_details,
                 server_request_hook=server_request_hook,
                 client_request_hook=client_request_hook,
@@ -289,6 +306,7 @@ class StarletteInstrumentor(BaseInstrumentor):
         _InstrumentedStarlette._client_request_hook = kwargs.get("client_request_hook")
         _InstrumentedStarlette._client_response_hook = kwargs.get("client_response_hook")
         _InstrumentedStarlette._meter_provider = kwargs.get("meter_provider")
+        _InstrumentedStarlette._excluded_urls = _parse_excluded_urls(kwargs.get("excluded_urls"))
 
         applications.Starlette = _InstrumentedStarlette
 
@@ -306,6 +324,7 @@ class _InstrumentedStarlette(applications.Starlette):
     _server_request_hook: ServerRequestHook = None
     _client_request_hook: ClientRequestHook = None
     _client_response_hook: ClientResponseHook = None
+    _excluded_urls: ExcludeList = _excluded_urls
     _instrumented_starlette_apps: WeakSet[applications.Starlette] = WeakSet()
 
     def __init__(self, *args: Any, **kwargs: Any):
@@ -324,7 +343,7 @@ class _InstrumentedStarlette(applications.Starlette):
         )
         self.add_middleware(
             OpenTelemetryMiddleware,
-            excluded_urls=_excluded_urls,
+            excluded_urls=_InstrumentedStarlette._excluded_urls,
             default_span_details=_get_default_span_details,
             server_request_hook=_InstrumentedStarlette._server_request_hook,
             client_request_hook=_InstrumentedStarlette._client_request_hook,
