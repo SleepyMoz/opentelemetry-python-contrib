@@ -1,0 +1,1 @@
+`opentelemetry-propagator-ot-trace`: pad injected trace and span IDs with leading zeros to full width

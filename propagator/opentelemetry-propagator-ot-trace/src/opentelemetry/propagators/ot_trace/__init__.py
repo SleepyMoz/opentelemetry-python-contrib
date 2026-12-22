@@ -142,11 +142,11 @@ class OTTracePropagator(TextMapPropagator):
         if span_context.trace_id == INVALID_TRACE_ID:
             return
 
-        setter.set(carrier, OT_TRACE_ID_HEADER, hex(span_context.trace_id)[2:][-16:])
+        setter.set(carrier, OT_TRACE_ID_HEADER, f"{span_context.trace_id:032x}"[-16:])
         setter.set(
             carrier,
             OT_SPAN_ID_HEADER,
-            hex(span_context.span_id)[2:][-16:],
+            f"{span_context.span_id:016x}",
         )
 
         if span_context.trace_flags == TraceFlags.SAMPLED:

@@ -58,8 +58,32 @@ class TestOTTracePropagator(TestCase):
             TraceFlags.SAMPLED,
         )
 
-        self.assertEqual(carrier[OT_TRACE_ID_HEADER], "1")
-        self.assertEqual(carrier[OT_SPAN_ID_HEADER], "2")
+        self.assertEqual(carrier[OT_TRACE_ID_HEADER], "0000000000000001")
+        self.assertEqual(carrier[OT_SPAN_ID_HEADER], "0000000000000002")
+
+    def test_inject_zero_padded_trace_id_span_id(self):
+        """Test that IDs with leading zeros are padded to full width"""
+        carrier = self.carrier_inject(
+            int("80f198ee56343ba864fe8b2a57d3eff7", 16),
+            int("0123456789abcdef", 16),
+            True,
+            TraceFlags.SAMPLED,
+        )
+
+        self.assertEqual(carrier[OT_TRACE_ID_HEADER], "64fe8b2a57d3eff7")
+        self.assertEqual(carrier[OT_SPAN_ID_HEADER], "0123456789abcdef")
+
+    def test_inject_zero_padded_truncated_trace_id(self):
+        """Test that a truncated trace_id keeps leading zeros"""
+        carrier = self.carrier_inject(
+            int("80f198ee56343ba80123456789abcdef", 16),
+            int("e457b5a2e4d86bd1", 16),
+            True,
+            TraceFlags.SAMPLED,
+        )
+
+        self.assertEqual(carrier[OT_TRACE_ID_HEADER], "0123456789abcdef")
+        self.assertEqual(carrier[OT_SPAN_ID_HEADER], "e457b5a2e4d86bd1")
 
     def test_inject_trace_id_span_id_true(self):
         """Test valid trace_id, span_id and sampled true"""
