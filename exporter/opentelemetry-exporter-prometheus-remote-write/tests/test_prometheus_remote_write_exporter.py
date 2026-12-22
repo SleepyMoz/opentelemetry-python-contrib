@@ -79,11 +79,15 @@ def test_parse_histogram_dp(prom_rw):
     label_sample_pairs = prom_rw._parse_histogram_data_point(dp, name)
     timestamp = timestamp // 1_000_000
     bounds.append("+Inf")
+    cumulative_count = 0
     for pos, bound in enumerate(bounds):
+        cumulative_count += dp.bucket_counts[pos]
         # We have to attributes, we kinda assume the bucket label is last...
         assert ("le", str(bound)) == label_sample_pairs[pos][0][-1]
-        # Check and make sure we are putting the bucket counts in there
-        assert (dp.bucket_counts[pos], timestamp) == label_sample_pairs[pos][1]
+        # Bucket series are named after the metric with a _bucket suffix
+        assert ("__name__", f"{name}_bucket") in label_sample_pairs[pos][0]
+        # Check and make sure we are putting the cumulative bucket counts in there
+        assert (cumulative_count, timestamp) == label_sample_pairs[pos][1]
 
     # Last two are the sum & total count
     assert ("__name__", f"{name}_sum") in label_sample_pairs[-2][0]
@@ -91,6 +95,33 @@ def test_parse_histogram_dp(prom_rw):
 
     assert ("__name__", f"{name}_count") in label_sample_pairs[-1][0]
     assert (dp.count, timestamp) == label_sample_pairs[-1][1]
+
+
+def test_parse_histogram_dp_zero_bound(prom_rw):
+    timestamp = 1641946016139533244
+    dp = HistogramDataPoint(
+        attributes={"foo": "bar"},
+        start_time_unix_nano=1641946016139533244,
+        time_unix_nano=timestamp,
+        count=4,
+        sum=28,
+        bucket_counts=[1, 0, 3],
+        explicit_bounds=[0.0, 10.0],
+        min=0,
+        max=20,
+    )
+    name = "lat"
+    label_sample_pairs = prom_rw._parse_histogram_data_point(dp, name)
+    timestamp = timestamp // 1_000_000
+
+    assert label_sample_pairs[0][0][-1] == ("le", "0.0")
+    assert label_sample_pairs[0][1] == (1, timestamp)
+    assert label_sample_pairs[1][0][-1] == ("le", "10.0")
+    assert label_sample_pairs[1][1] == (1, timestamp)
+    assert label_sample_pairs[2][0][-1] == ("le", "+Inf")
+    assert label_sample_pairs[2][1] == (4, timestamp)
+    for pos in range(3):
+        assert ("__name__", "lat_bucket") in label_sample_pairs[pos][0]
 
 
 @pytest.mark.parametrize(

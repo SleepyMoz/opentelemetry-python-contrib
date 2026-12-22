@@ -289,17 +289,20 @@ class PrometheusRemoteWriteMetricsExporter(MetricExporter):
                     self._sanitize_string(name_override or name, "name"),
                 )
             )
-            if bound:
+            if bound is not None:
                 ts_attrs.append(("le", str(bound)))
-            # Value is count of values in each bucket
             ts_sample = (value, timestamp)
             return tuple(ts_attrs), ts_sample
 
+        bucket_name = f"{name}_bucket"
+        bucket_total = 0
         for bound_pos, bound in enumerate(data_point.explicit_bounds):
-            sample_attr_pairs.append(handle_bucket(data_point.bucket_counts[bound_pos], bound))
+            bucket_total += data_point.bucket_counts[bound_pos]
+            sample_attr_pairs.append(handle_bucket(bucket_total, bound, name_override=bucket_name))
 
         # Add the last label for implicit +inf bucket
-        sample_attr_pairs.append(handle_bucket(data_point.bucket_counts[-1], bound="+Inf"))
+        bucket_total += data_point.bucket_counts[-1]
+        sample_attr_pairs.append(handle_bucket(bucket_total, bound="+Inf", name_override=bucket_name))
 
         # Lastly, add series for count & sum
         sample_attr_pairs.append(handle_bucket(data_point.sum, name_override=f"{name}_sum"))

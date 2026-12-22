@@ -1,0 +1,1 @@
+`opentelemetry-exporter-prometheus-remote-write`: emit cumulative histogram buckets named with a `_bucket` suffix and always include the `le` label
