@@ -298,7 +298,6 @@ from opentelemetry.instrumentation.propagators import (
 from opentelemetry.instrumentation.utils import _start_internal_or_server_span
 from opentelemetry.metrics import get_meter
 from opentelemetry.semconv._incubating.attributes.http_attributes import (
-    HTTP_REQUEST_BODY_CONTENT,
     HTTP_ROUTE,
     HTTP_TARGET,
 )
@@ -314,11 +313,6 @@ from opentelemetry.util.http import (
     get_excluded_urls,
     parse_excluded_urls,
     sanitize_method,
-)
-from opentelemetry.util.http._body_capture import (
-    BodyBuffer,
-    CapturingStream,
-    create_body_buffer,
 )
 
 _logger = getLogger(__name__)
@@ -379,15 +373,10 @@ def _rewrapped_app(
         wrapped_app_environ[_ENVIRON_STARTTIME_KEY] = time_ns()
         body_buffer = None
         if capture_request_body:
-            stream = wrapped_app_environ.get("wsgi.input")
-            if stream is not None:
-                body_buffer = create_body_buffer(
-                    captured_request_body_size,
-                    wrapped_app_environ.get("CONTENT_TYPE"),
-                    wrapped_app_environ.get("HTTP_CONTENT_ENCODING"),
-                )
-                if body_buffer is not None:
-                    wrapped_app_environ["wsgi.input"] = CapturingStream(stream, body_buffer)
+            body_buffer = otel_wsgi._wrap_request_body(
+                wrapped_app_environ,
+                captured_request_body_size,
+            )
         wrapped_app_environ[_ENVIRON_REQUEST_BODY_KEY] = body_buffer
         start = default_timer()
         attributes = otel_wsgi.collect_request_attributes(wrapped_app_environ, sem_conv_opt_in_mode)
@@ -485,14 +474,6 @@ def _rewrapped_app(
     return _wrapped_app
 
 
-def _set_request_body_attribute(span: trace.Span | None, body_buffer: BodyBuffer | None) -> None:
-    if body_buffer is None or span is None or not span.is_recording() or span.kind != trace.SpanKind.SERVER:
-        return
-    body = body_buffer.to_attribute_value()
-    if body is not None:
-        span.set_attribute(HTTP_REQUEST_BODY_CONTENT, body)
-
-
 def _wrapped_before_request(
     request_hook=None,
     tracer=None,
@@ -587,7 +568,8 @@ def _wrapped_teardown_request(
         try:
             body_buffer = flask.request.environ.get(_ENVIRON_REQUEST_BODY_KEY)
             span = flask.request.environ.get(_ENVIRON_SPAN_KEY)
-            _set_request_body_attribute(span, body_buffer)
+            if span is not None and span.is_recording() and span.kind == trace.SpanKind.SERVER:
+                otel_wsgi._set_request_body_attribute(span, body_buffer)
 
             # For Flask 3.1+, check if this is a streaming response that might
             # have already been cleaned up to prevent double cleanup
@@ -663,8 +645,8 @@ class _InstrumentedFlask(flask.Flask):
     _commenter_options = None
     _meter_provider = None
     _sem_conv_opt_in_mode = _StabilityMode.DEFAULT
-    _capture_request_body = False
-    _captured_request_body_size = 1024
+    _capture_request_body: bool = False
+    _captured_request_body_size: int = 1024
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -800,8 +782,8 @@ class FlaskInstrumentor(BaseInstrumentor):
         enable_commenter=True,
         commenter_options=None,
         meter_provider=None,
-        capture_request_body=False,
-        captured_request_body_size=1024,
+        capture_request_body: bool = False,
+        captured_request_body_size: int = 1024,
     ):
         if captured_request_body_size <= 0:
             raise ValueError(f"captured_request_body_size must be positive, got {captured_request_body_size}")

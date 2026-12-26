@@ -1295,8 +1295,11 @@ class TestProgrammaticRequestBodyCapture(InstrumentationTest, WsgiTestBase):
 
     def test_request_body_not_captured_by_default(self):
         self.memory_exporter.clear()
-        client = self._instrumented_client(capture_request_body=False)
-        response = client.post("/echo", data=b'{"hello": "world"}', content_type="application/json")
+        app = Flask(__name__)
+        FlaskInstrumentor().instrument_app(app)
+        app.route("/echo", methods=["POST"])(self._echo_endpoint)
+        self.addCleanup(FlaskInstrumentor().uninstrument_app, app)
+        response = app.test_client().post("/echo", data=b'{"hello": "world"}', content_type="application/json")
         self.assertEqual(response.status_code, 200)
         span = self.memory_exporter.get_finished_spans()[0]
         self.assertNotIn(HTTP_REQUEST_BODY_CONTENT, span.attributes)
