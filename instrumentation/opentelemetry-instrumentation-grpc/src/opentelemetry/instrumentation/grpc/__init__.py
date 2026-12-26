@@ -450,6 +450,7 @@ class GrpcInstrumentorClient(BaseInstrumentor):
     def _uninstrument(self, **kwargs):
         for ctype in self._which_channel(kwargs):
             unwrap(grpc, ctype)
+        self._tracer_provider = None
 
     def wrapper_fn(self, original_func, instance, args, kwargs):
         channel = original_func(*args, **kwargs)

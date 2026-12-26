@@ -91,6 +91,15 @@ class TestClientInstrumentorTracerProvider(TestBase):
         self.assertEqual(len(exporter.get_finished_spans()), 1)
         self.assertEqual(len(self.memory_exporter.get_finished_spans()), 0)
 
+    def test_uninstrument_clears_tracer_provider(self):
+        tracer_provider, _ = self.create_tracer_provider()
+        instrumentor = GrpcInstrumentorClient()
+        instrumentor.instrument(tracer_provider=tracer_provider)
+        self.assertIs(instrumentor._tracer_provider, tracer_provider)
+
+        instrumentor.uninstrument()
+        self.assertIsNone(instrumentor._tracer_provider)
+
 
 class TestClientProto(TestBase):
     def setUp(self):
